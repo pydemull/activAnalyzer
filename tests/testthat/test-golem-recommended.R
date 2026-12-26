@@ -33,6 +33,50 @@ test_that("app server", {
 #  }
 #)
 
+test_that("session counter updates in isolate", {
+  users_env <- getFromNamespace("users", "activAnalyzer")
+  prev_count <- shiny::isolate(users_env$count)
+  on.exit(
+    shiny::isolate({
+      users_env$count <- prev_count
+    }),
+    add = TRUE
+  )
+  shiny::isolate({
+    expect_equal(users_env$count, 0)
+    users_env$count <- users_env$count + 1
+    expect_equal(users_env$count, 1)
+    users_env$count <- users_env$count - 1
+    expect_equal(users_env$count, 0)
+  })
+})
+
+test_that("package globals do not capture temporary install paths when keep.source is enabled", {
+  global_file <- test_path("..", "..", "R", "global.R")
+  skip_if_not(file.exists(global_file))
+
+  stage_root <- tempfile("staged_install_")
+  stage_dir <- file.path(stage_root, "00new", "activAnalyzer", "R")
+  dir.create(stage_dir, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(stage_root, recursive = TRUE), add = TRUE)
+
+  staged_file <- file.path(stage_dir, "activAnalyzer")
+  expect_true(file.copy(global_file, staged_file, overwrite = TRUE))
+
+  env <- new.env(parent = globalenv())
+  sys.source(staged_file, envir = env, keep.source = TRUE)
+
+  objs <- lapply(as.list(env, all.names = TRUE), function(x) {
+    if (is.function(x)) {
+      attr(x, "srcref") <- NULL
+      environment(x) <- emptyenv()
+    }
+    x
+  })
+  raw <- serialize(objs, NULL)
+  expect_length(grepRaw("00new", raw, fixed = TRUE), 0)
+})
+
 
 test_that("The server functions correctly work", {
 
